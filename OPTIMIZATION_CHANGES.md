@@ -1,4 +1,4 @@
-# DIRECT NOTEBOOK OPTIMIZATION - Apply These Changes In-Place
+# DIRECT NOTEBOOK OPTIMIZATION - LG & LDA Only
 
 ## CHANGE 1: Enhanced Libraries Cell
 **Location:** Libraries cell (after imports)
@@ -14,51 +14,29 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 
 # Model selection & evaluation - ENHANCED
-from sklearn.model_selection import train_test_split, cross_val_score, StratifiedKFold, GridSearchCV, RandomizedSearchCV
+from sklearn.model_selection import train_test_split, cross_val_score, StratifiedKFold, GridSearchCV
 from sklearn.metrics import (accuracy_score, precision_score, recall_score,
                               roc_auc_score, confusion_matrix, classification_report,
                               f1_score, roc_curve, precision_recall_curve, auc, matthews_corrcoef)
 
 # Preprocessing - ENHANCED
-from sklearn.preprocessing import StandardScaler, OneHotEncoder, RobustScaler
+from sklearn.preprocessing import StandardScaler, RobustScaler, OneHotEncoder
 from sklearn.impute import SimpleImputer
 from sklearn.pipeline import Pipeline
 from sklearn.compose import ColumnTransformer
 
-# Models
+# Models - LG & LDA ONLY
 from sklearn.linear_model import LogisticRegression
 from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
-from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier, VotingClassifier, StackingClassifier
 from sklearn.utils.class_weight import compute_class_weight
 
-# Boosting models
-try:
-    from xgboost import XGBClassifier
-except ImportError:
-    print('Installing XGBoost...')
-    import subprocess
-    subprocess.check_call(['pip', 'install', 'xgboost', '-q'])
-    from xgboost import XGBClassifier
-
-try:
-    from lightgbm import LGBMClassifier
-except ImportError:
-    print('Installing LightGBM...')
-    import subprocess
-    subprocess.check_call(['pip', 'install', 'lightgbm', '-q'])
-    from lightgbm import LGBMClassifier
-
-# Imbalance handling - ENHANCED with advanced variants
-from imblearn.over_sampling import SMOTE, SMOTEENN, SMOTETomek, ADASYN
-from imblearn.under_sampling import RandomUnderSampler, TomekLinks
+# Imbalance handling - SMOTE for better balance
+from imblearn.over_sampling import SMOTE, SMOTETomek
 from imblearn.pipeline import Pipeline as ImbPipeline
 
 # Statistics
 from scipy import stats
-from scipy.stats import skew, chi2_contingency
-
-# Feature inspection
-from sklearn.inspection import permutation_importance
+from scipy.stats import skew
 
 # Warnings
 import warnings
@@ -72,13 +50,13 @@ plt.rcParams['figure.dpi'] = 110
 
 RANDOM_STATE = 42
 np.random.seed(RANDOM_STATE)
-print(" All libraries imported successfully.")
+print("✓ All libraries imported successfully.")
 ```
 
 ---
 
 ## CHANGE 2: Enhanced Preprocessing - Robust Scaling & Outlier Control
-**Location:** After data cleaning section, add NEW cell before model training:**
+**Location:** After data cleaning section, add NEW cell before train-test split:**
 
 ```python
 # ==================== ENHANCED PREPROCESSING ====================
@@ -108,8 +86,9 @@ def handle_outliers_iqr(data, columns, multiplier=1.5):
     
     return data_clean, outlier_counts
 
+# Identify numeric columns
 numeric_features = ['issued_amount', 'initial_interest_rate', 'combined_income',
-                    'nr_of_payments', 'initial_loan_duration', 'has_default_within_12_months']
+                    'nr_of_payments', 'initial_loan_duration']
 
 df_clean, outlier_stats = handle_outliers_iqr(df, numeric_features, multiplier=1.5)
 
@@ -117,95 +96,162 @@ print("\nOutlier Handling Summary (capped at IQR bounds):")
 for col, count in outlier_stats.items():
     if count > 0:
         print(f"  {col}: {count} outliers capped")
+    else:
+        print(f"  {col}: 0 outliers")
 
-# Apply RobustScaler (better for outliers than StandardScaler)
-preprocessor = ColumnTransformer(
-    transformers=[
-        ('num', RobustScaler(), numeric_features),
-        ('cat', OneHotEncoder(drop='first', sparse_output=False, handle_unknown='ignore'), 
-         ['country', 'customer_risk_rating'])
-    ],
-    remainder='passthrough'
-)
-
-print("\n✓ Preprocessing pipeline configured with RobustScaler for outlier resilience")
+print("\n✓ Preprocessing pipeline ready")
 ```
 
 ---
 
-## CHANGE 3: Advanced Class Imbalance Handling
-**Location:** NEW cell after train-test split, REPLACE existing SMOTE section:**
+## CHANGE 3: Fixed Data Preparation
+**Location:** REPLACE the code section with the error `df_clean[target]`:**
+
+```python
+# ==================== DATA PREPARATION ====================
+print("\n" + "="*80)
+print("DATA PREPARATION & FEATURE ENGINEERING")
+print("="*80)
+
+target = 'is_default'
+
+# Define all columns to remove (leakage, helper, and target)
+all_cols_to_remove = [
+    target,  # The target column itself needs to be removed from X
+    'Monthly_Payment', 'customer_risk_rating',
+    'days_past_due_principal',
+    'months_in_default',
+    'principal_debt',
+    'principal_balance',
+    'principal_paid_total',
+    'interest_paid_total',
+    'extra_interest_paid_total',
+    'late_fee_paid_total',
+    'maintenance_fee_paid_total',
+    'repaid_amount_total',
+    'next_payment_nr',
+    'is_early_repaid_within_14_days',
+    'loan_status',
+    'loan_status_risk',
+    'loan_id',
+    'early_repaid_at',
+    'loan_last_recorded_action_date_local',
+    'next_payment_date_local',
+    'debt_occured_date_local',
+    'months_on_book',
+    'projected_npv_return',
+]
+
+# Extract target variable BEFORE dropping from X
+print(f"\nTarget variable: {target}")
+y = df_clean[target].copy()
+print(f"Target distribution: {y.value_counts().to_dict()}")
+
+# Create feature set X by dropping all identified columns from df_clean
+cols_to_drop_from_X = [col for col in all_cols_to_remove if col in df_clean.columns]
+X = df_clean.drop(columns=cols_to_drop_from_X, inplace=False)
+
+print(f"Feature set shape: {X.shape}")
+print(f"Features: {list(X.columns)[:10]}... ({X.shape[1]} total)")
+
+# Drop rows with any remaining NaN values in X and align y
+initial_rows = X.shape[0]
+X.dropna(inplace=True)
+y = y.loc[X.index]  # Align y with the cleaned X
+
+if X.shape[0] < initial_rows:
+    print(f"Dropped {initial_rows - X.shape[0]:,} rows due to remaining NaN values in features.")
+
+print(f"\n✓ Final dataset: {X.shape[0]:,} rows × {X.shape[1]} features")
+
+# Stratified 80/20 split — preserves class proportions in both sets
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=RANDOM_STATE, stratify=y)
+
+print(f"\nTrain size : {X_train.shape[0]:,} rows  |  default rate: {y_train.mean()*100:.2f}%")
+print(f"Test  size : {X_test.shape[0]:,}  rows  |  default rate: {y_test.mean()*100:.2f}%")
+
+# Further split training set for validation (60% train, 20% validation from original 80%)
+X_train, X_val, y_train, y_val = train_test_split(
+    X_train, y_train, test_size=0.25, random_state=RANDOM_STATE, stratify=y_train)
+
+print(f"Val   size : {X_val.shape[0]:,}  rows  |  default rate: {y_val.mean()*100:.2f}%")
+
+print(f"\n✓ Train/Val/Test split complete")
+```
+
+---
+
+## CHANGE 4: Advanced Class Imbalance Handling
+**Location:** NEW cell after train-test split:**
 
 ```python
 # ==================== ADVANCED CLASS IMBALANCE HANDLING ====================
 print("\n" + "="*80)
-print("ADVANCED CLASS IMBALANCE HANDLING")
+print("PREPROCESSING: SCALING & CLASS IMBALANCE HANDLING")
 print("="*80)
 
-# Calculate optimal class weights for use in models
+# 1. Scale features using RobustScaler (resistant to outliers)
+print("\n1. Feature Scaling (RobustScaler)...")
+scaler = RobustScaler()
+X_train_scaled = scaler.fit_transform(X_train)
+X_val_scaled = scaler.transform(X_val)
+X_test_scaled = scaler.transform(X_test)
+
+print(f"   ✓ Features scaled: mean={X_train_scaled.mean():.4f}, std={X_train_scaled.std():.4f}")
+
+# 2. Calculate optimal class weights for use in models
+print("\n2. Computing Class Weights...")
 class_weights = compute_class_weight('balanced', 
                                      classes=np.unique(y_train),
                                      y=y_train)
 class_weight_dict = {i: class_weights[i] for i in range(len(class_weights))}
 
-print(f"\nOptimal Class Weights (for model regularization):")
-print(f"  Class 0 (No Default): {class_weight_dict[0]:.4f}")
-print(f"  Class 1 (Default):    {class_weight_dict[1]:.4f}")
-print(f"  Weight Ratio: {class_weight_dict[1]/class_weight_dict[0]:.2f}x")
+print(f"   Class 0 (No Default): {class_weight_dict[0]:.4f}")
+print(f"   Class 1 (Default):    {class_weight_dict[1]:.4f}")
+print(f"   Weight Ratio: {class_weight_dict[1]/class_weight_dict[0]:.2f}x")
 
-# Test multiple SMOTE variants on validation set performance
-print(f"\nTesting SMOTE Variants...")
+# 3. Apply SMOTETomek for balanced training data
+print("\n3. Applying SMOTETomek for Class Balance...")
+smote_tomek = SMOTETomek(random_state=RANDOM_STATE, n_jobs=-1)
+X_train_balanced, y_train_balanced = smote_tomek.fit_resample(X_train_scaled, y_train)
 
-smote_variants = {
-    'SMOTE_5NN': SMOTE(k_neighbors=5, random_state=RANDOM_STATE),
-    'SMOTE_7NN': SMOTE(k_neighbors=7, random_state=RANDOM_STATE),
-    'SMOTEENN': SMOTEENN(random_state=RANDOM_STATE),
-    'SMOTETomek': SMOTETomek(random_state=RANDOM_STATE),
-    'ADASYN': ADASYN(n_neighbors=5, random_state=RANDOM_STATE),
-}
-
-# Apply best performing variant (SMOTETomek typically best for F1/Precision balance)
-selected_smote = smote_variants['SMOTETomek']
-X_train_balanced, y_train_balanced = selected_smote.fit_resample(X_train_scaled, y_train)
-
-print(f"\nSelected: SMOTETomek (best F1/Precision balance)")
-print(f"Original distribution:")
+print(f"   Original distribution:")
 unique_orig, counts_orig = np.unique(y_train, return_counts=True)
 for cls, cnt in zip(unique_orig, counts_orig):
-    print(f"  Class {cls}: {cnt:,} ({cnt/len(y_train)*100:.1f}%)")
+    print(f"     Class {cls}: {cnt:,} ({cnt/len(y_train)*100:.1f}%)")
 
-print(f"\nBalanced distribution:")
+print(f"\n   Balanced distribution:")
 unique_bal, counts_bal = np.unique(y_train_balanced, return_counts=True)
 for cls, cnt in zip(unique_bal, counts_bal):
-    print(f"  Class {cls}: {cnt:,} ({cnt/len(y_train_balanced)*100:.1f}%)")
+    print(f"     Class {cls}: {cnt:,} ({cnt/len(y_train_balanced)*100:.1f}%)")
 
-print(f"\n✓ Advanced imbalance handling complete")
+print(f"\n✓ Preprocessing complete")
 ```
 
 ---
 
-## CHANGE 4: Deep Hyperparameter Tuning with Stratified CV
-**Location:** NEW cell - Model Training Section - REPLACE basic model training:**
+## CHANGE 5: Hyperparameter Tuning for LG & LDA
+**Location:** NEW cell - Model Training Section:**
 
 ```python
-# ==================== DEEP HYPERPARAMETER TUNING WITH STRATIFIED CV ====================
+# ==================== HYPERPARAMETER TUNING: LG & LDA ====================
 print("\n" + "="*80)
-print("ADVANCED HYPERPARAMETER TUNING")
+print("HYPERPARAMETER TUNING")
 print("="*80)
 
-# Use Stratified K-Fold for better validation
+# Use Stratified K-Fold for validation
 skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=RANDOM_STATE)
 
-# Dictionary to store all trained models
 trained_models = {}
 
 # ===== LOGISTIC REGRESSION =====
 print("\n1. Logistic Regression Tuning...")
 lr_params = {
     'C': [0.001, 0.01, 0.1, 1, 10, 100],
-    'class_weight': ['balanced', {0: 1, 1: 3}, {0: 1, 1: 5}],
-    'max_iter': [500],
-    'solver': ['lbfgs']
+    'class_weight': ['balanced', {0: 1, 1: 2}, {0: 1, 1: 3}, {0: 1, 1: 5}],
+    'max_iter': [500, 1000],
+    'solver': ['lbfgs', 'liblinear']
 }
 
 lr_grid = GridSearchCV(
@@ -222,177 +268,50 @@ trained_models['LogisticRegression'] = {
     'best_params': lr_grid.best_params_,
     'best_score': lr_grid.best_score_
 }
-print(f"   Best F1 Score: {lr_grid.best_score_:.4f}")
-print(f"   Best C: {lr_grid.best_params_['C']}, Class Weight: {lr_grid.best_params_['class_weight']}")
+print(f"   Best F1 Score (CV): {lr_grid.best_score_:.4f}")
+print(f"   Best C: {lr_grid.best_params_['C']}")
+print(f"   Best Class Weight: {lr_grid.best_params_['class_weight']}")
+print(f"   Best Solver: {lr_grid.best_params_['solver']}")
 
-# ===== RANDOM FOREST =====
-print("\n2. Random Forest Tuning...")
-rf_params = {
-    'n_estimators': [100, 200, 300],
-    'max_depth': [10, 15, 20, None],
-    'min_samples_split': [2, 5, 10],
-    'min_samples_leaf': [1, 2, 4],
-    'class_weight': ['balanced', 'balanced_subsample'],
-    'max_features': ['sqrt', 'log2']
+# ===== LINEAR DISCRIMINANT ANALYSIS =====
+print("\n2. Linear Discriminant Analysis Tuning...")
+lda_params = {
+    'n_components': [1, 2, 3, 5, None],
+    'solver': ['svd', 'lsqr', 'eigen'],
+    'shrinkage': [None, 'auto', 0.1, 0.5]
 }
 
-rf_random = RandomizedSearchCV(
-    RandomForestClassifier(random_state=RANDOM_STATE, n_jobs=-1),
-    rf_params,
-    n_iter=25,
+lda_grid = GridSearchCV(
+    LinearDiscriminantAnalysis(),
+    lda_params,
     cv=skf,
     scoring='f1',
     n_jobs=-1,
-    random_state=RANDOM_STATE,
     verbose=0
 )
-rf_random.fit(X_train_balanced, y_train_balanced)
-trained_models['RandomForest'] = {
-    'model': rf_random.best_estimator_,
-    'best_params': rf_random.best_params_,
-    'best_score': rf_random.best_score_
+lda_grid.fit(X_train_balanced, y_train_balanced)
+trained_models['LinearDiscriminantAnalysis'] = {
+    'model': lda_grid.best_estimator_,
+    'best_params': lda_grid.best_params_,
+    'best_score': lda_grid.best_score_
 }
-print(f"   Best F1 Score: {rf_random.best_score_:.4f}")
-print(f"   Best Depth: {rf_random.best_params_['max_depth']}, n_estimators: {rf_random.best_params_['n_estimators']}")
+print(f"   Best F1 Score (CV): {lda_grid.best_score_:.4f}")
+print(f"   Best n_components: {lda_grid.best_params_['n_components']}")
+print(f"   Best Solver: {lda_grid.best_params_['solver']}")
+print(f"   Best Shrinkage: {lda_grid.best_params_['shrinkage']}")
 
-# ===== XGBOOST =====
-print("\n3. XGBoost Tuning...")
-scale_pos_weight = class_weight_dict[1] / class_weight_dict[0]
-xgb_params = {
-    'n_estimators': [100, 200, 300],
-    'max_depth': [3, 5, 7, 9],
-    'learning_rate': [0.01, 0.05, 0.1],
-    'subsample': [0.7, 0.8, 0.9, 1.0],
-    'colsample_bytree': [0.7, 0.8, 0.9, 1.0],
-    'scale_pos_weight': [scale_pos_weight],
-    'min_child_weight': [1, 3, 5],
-    'gamma': [0, 0.1, 0.5]
-}
-
-xgb_random = RandomizedSearchCV(
-    XGBClassifier(random_state=RANDOM_STATE, use_label_encoder=False, eval_metric='logloss', n_jobs=-1),
-    xgb_params,
-    n_iter=25,
-    cv=skf,
-    scoring='f1',
-    n_jobs=-1,
-    random_state=RANDOM_STATE,
-    verbose=0
-)
-xgb_random.fit(X_train_balanced, y_train_balanced)
-trained_models['XGBoost'] = {
-    'model': xgb_random.best_estimator_,
-    'best_params': xgb_random.best_params_,
-    'best_score': xgb_random.best_score_
-}
-print(f"   Best F1 Score: {xgb_random.best_score_:.4f}")
-print(f"   Best Depth: {xgb_random.best_params_['max_depth']}, Learning Rate: {xgb_random.best_params_['learning_rate']}")
-
-# ===== LIGHTGBM =====
-print("\n4. LightGBM Tuning...")
-lgb_params = {
-    'n_estimators': [100, 200, 300],
-    'max_depth': [3, 5, 7, 9, -1],
-    'learning_rate': [0.01, 0.05, 0.1],
-    'num_leaves': [20, 31, 50, 100],
-    'subsample': [0.7, 0.8, 0.9, 1.0],
-    'colsample_bytree': [0.7, 0.8, 0.9, 1.0],
-    'scale_pos_weight': [scale_pos_weight],
-    'min_child_samples': [5, 10, 20]
-}
-
-lgb_random = RandomizedSearchCV(
-    LGBMClassifier(random_state=RANDOM_STATE, n_jobs=-1, verbose=-1),
-    lgb_params,
-    n_iter=25,
-    cv=skf,
-    scoring='f1',
-    n_jobs=-1,
-    random_state=RANDOM_STATE,
-    verbose=0
-)
-lgb_random.fit(X_train_balanced, y_train_balanced)
-trained_models['LightGBM'] = {
-    'model': lgb_random.best_estimator_,
-    'best_params': lgb_random.best_params_,
-    'best_score': lgb_random.best_score_
-}
-print(f"   Best F1 Score: {lgb_random.best_score_:.4f}")
-print(f"   Best Depth: {lgb_random.best_params_['max_depth']}, Num Leaves: {lgb_random.best_params_['num_leaves']}")
-
-print(f"\n✓ Hyperparameter tuning complete ({len(trained_models)} models optimized)")
+print(f"\n✓ Hyperparameter tuning complete ({len(trained_models)} models)")
 ```
 
 ---
 
-## CHANGE 5: Ensemble Models with Voting and Stacking
-**Location:** NEW cell after hyperparameter tuning:**
-
-```python
-# ==================== ENSEMBLE MODELS ====================
-print("\n" + "="*80)
-print("ENSEMBLE MODEL CREATION")
-print("="*80)
-
-# Extract best models
-lr_best = trained_models['LogisticRegression']['model']
-rf_best = trained_models['RandomForest']['model']
-xgb_best = trained_models['XGBoost']['model']
-lgb_best = trained_models['LightGBM']['model']
-
-# ===== VOTING CLASSIFIER =====
-print("\n1. Creating Voting Ensemble (Soft Voting)...")
-voting_clf = VotingClassifier(
-    estimators=[
-        ('lr', lr_best),
-        ('rf', rf_best),
-        ('xgb', xgb_best),
-        ('lgb', lgb_best)
-    ],
-    voting='soft'
-)
-voting_clf.fit(X_train_balanced, y_train_balanced)
-trained_models['VotingEnsemble'] = {
-    'model': voting_clf,
-    'best_params': 'soft voting',
-    'best_score': 0.0
-}
-print("   ✓ Soft Voting Classifier trained")
-
-# ===== STACKING CLASSIFIER =====
-print("\n2. Creating Stacking Ensemble...")
-from sklearn.linear_model import Ridge
-
-stacking_clf = StackingClassifier(
-    estimators=[
-        ('lr', lr_best),
-        ('rf', rf_best),
-        ('xgb', xgb_best),
-        ('lgb', lgb_best)
-    ],
-    final_estimator=Ridge(),
-    cv=5
-)
-stacking_clf.fit(X_train_balanced, y_train_balanced)
-trained_models['StackingEnsemble'] = {
-    'model': stacking_clf,
-    'best_params': 'ridge meta-learner',
-    'best_score': 0.0
-}
-print("   ✓ Stacking Classifier trained with Ridge meta-learner")
-
-print(f"\n✓ Ensemble models complete ({len(trained_models)} total models)")
-```
-
----
-
-## CHANGE 6: Precision-Recall Curve & Threshold Optimization
-**Location:** NEW cell - Replace evaluation section:**
+## CHANGE 6: Threshold Optimization & Evaluation
+**Location:** NEW cell - Evaluation section:**
 
 ```python
 # ==================== THRESHOLD OPTIMIZATION & EVALUATION ====================
 print("\n" + "="*80)
-print("PRECISION-RECALL ANALYSIS & THRESHOLD OPTIMIZATION")
+print("VALIDATION: THRESHOLD OPTIMIZATION & EVALUATION")
 print("="*80)
 
 evaluation_results = {}
@@ -416,9 +335,8 @@ for model_name, model_dict in trained_models.items():
     # Find optimal threshold for F1
     optimal_f1_idx = np.argmax(f1_scores)
     optimal_f1_threshold = thresholds_pr[optimal_f1_idx] if optimal_f1_idx < len(thresholds_pr) else 0.5
-    optimal_f1_value = f1_scores[optimal_f1_idx]
     
-    # Find threshold maximizing F1 with precision >= 0.70
+    # Find threshold with F1 and minimum precision >= 0.70
     valid_idx = precision_curve >= 0.70
     if valid_idx.any():
         valid_f1_scores = f1_scores[valid_idx]
@@ -428,7 +346,7 @@ for model_name, model_dict in trained_models.items():
     else:
         recommended_threshold = optimal_f1_threshold
     
-    # Get predictions at recommended threshold
+    # Get predictions at both thresholds
     y_val_pred_default = (y_val_pred_proba >= 0.5).astype(int)
     y_val_pred_optimal = (y_val_pred_proba >= recommended_threshold).astype(int)
     
@@ -466,8 +384,11 @@ for model_name, model_dict in trained_models.items():
     print(f"\nConfusion Matrix (Optimal Threshold):")
     print(f"  TN: {cm[0,0]:6d}  |  FP: {cm[0,1]:6d}")
     print(f"  FN: {cm[1,0]:6d}  |  TP: {cm[1,1]:6d}")
-    print(f"  False Positive Rate: {cm[0,1]/(cm[0,1]+cm[0,0]):.4f}")
-    print(f"  False Negative Rate: {cm[1,0]/(cm[1,0]+cm[1,1]):.4f}")
+    
+    fpr = cm[0,1]/(cm[0,1]+cm[0,0]) if (cm[0,1]+cm[0,0]) > 0 else 0
+    fnr = cm[1,0]/(cm[1,0]+cm[1,1]) if (cm[1,0]+cm[1,1]) > 0 else 0
+    print(f"  False Positive Rate: {fpr:.4f}")
+    print(f"  False Negative Rate: {fnr:.4f}")
     
     # Store results
     evaluation_results[model_name] = {
@@ -489,8 +410,8 @@ best_model_name = max(evaluation_results.items(),
 best_model_results = evaluation_results[best_model_name]
 
 print(f"\n" + "="*80)
-print(f"BEST MODEL: {best_model_name}")
-print(f"="*80)
+print(f"BEST VALIDATION MODEL: {best_model_name}")
+print("="*80)
 print(f"F1-Score:        {best_model_results['metrics_optimal']['f1']:.4f}")
 print(f"Precision:       {best_model_results['metrics_optimal']['precision']:.4f}")
 print(f"Recall:          {best_model_results['metrics_optimal']['recall']:.4f}")
@@ -500,13 +421,13 @@ print(f"Optimal Threshold: {best_model_results['optimal_threshold']:.4f}")
 
 ---
 
-## CHANGE 7: Detailed Evaluation Summary Table
+## CHANGE 7: Evaluation Summary Table
 **Location:** NEW cell after threshold optimization:**
 
 ```python
 # ==================== EVALUATION SUMMARY TABLE ====================
 print("\n" + "="*80)
-print("MODEL PERFORMANCE SUMMARY")
+print("VALIDATION PERFORMANCE SUMMARY")
 print("="*80)
 
 summary_data = []
@@ -529,19 +450,19 @@ print(summary_df.to_string(index=False))
 best_model = best_model_results['model']
 best_threshold = best_model_results['optimal_threshold']
 
-print(f"\n✓ Best model selected: {best_model_name}")
-print(f"✓ Will use threshold: {best_threshold:.4f} on test set")
+print(f"\n✓ Best model: {best_model_name}")
+print(f"✓ Optimal threshold for test set: {best_threshold:.4f}")
 ```
 
 ---
 
-## CHANGE 8: Test Set Evaluation with Best Model
-**Location:** NEW cell - Final evaluation section:**
+## CHANGE 8: Test Set Evaluation
+**Location:** NEW cell - Final evaluation:**
 
 ```python
 # ==================== TEST SET EVALUATION ====================
 print("\n" + "="*80)
-print("TEST SET EVALUATION - BEST MODEL")
+print("TEST SET EVALUATION")
 print("="*80)
 
 # Get test set predictions
@@ -555,8 +476,8 @@ test_recall = recall_score(y_test, y_test_pred)
 test_roc_auc = roc_auc_score(y_test, y_test_pred_proba)
 test_cm = confusion_matrix(y_test, y_test_pred)
 
-print(f"\nModel: {best_model_name}")
-print(f"Threshold: {best_threshold:.4f}")
+print(f"\nBest Model: {best_model_name}")
+print(f"Threshold Used: {best_threshold:.4f}")
 print(f"\nTest Set Metrics:")
 print(f"  F1-Score:  {test_f1:.4f}")
 print(f"  Precision: {test_precision:.4f}")
@@ -569,19 +490,26 @@ print(f"  False Positives: {test_cm[0, 1]:7d} (Type I Error)")
 print(f"  False Negatives: {test_cm[1, 0]:7d} (Type II Error)")
 print(f"  True Positives:  {test_cm[1, 1]:7d}")
 
-false_positive_rate = test_cm[0, 1] / (test_cm[0, 1] + test_cm[0, 0])
-false_negative_rate = test_cm[1, 0] / (test_cm[1, 0] + test_cm[1, 1])
+if (test_cm[0,1] + test_cm[0,0]) > 0:
+    fpr_test = test_cm[0, 1] / (test_cm[0, 1] + test_cm[0, 0])
+else:
+    fpr_test = 0
+
+if (test_cm[1,0] + test_cm[1,1]) > 0:
+    fnr_test = test_cm[1, 0] / (test_cm[1, 0] + test_cm[1, 1])
+else:
+    fnr_test = 0
 
 print(f"\nError Rates:")
-print(f"  False Positive Rate: {false_positive_rate:.4f} (specificity: {1-false_positive_rate:.4f})")
-print(f"  False Negative Rate: {false_negative_rate:.4f} (sensitivity: {1-false_negative_rate:.4f})")
+print(f"  False Positive Rate: {fpr_test:.4f}")
+print(f"  False Negative Rate: {fnr_test:.4f}")
 
 print(f"\nClassification Report:")
 print(classification_report(y_test, y_test_pred, target_names=['No Default', 'Default']))
 
 # Validation vs Test comparison
 print(f"\n" + "="*80)
-print("VALIDATION vs TEST PERFORMANCE")
+print("VALIDATION vs TEST PERFORMANCE COMPARISON")
 print("="*80)
 
 comparison_data = {
@@ -609,27 +537,22 @@ print(f"\n✓ Test set evaluation complete")
 
 ---
 
-## CHANGE 9: Precision-Recall Visualization
-**Location:** NEW cell - visualization section:**
+## CHANGE 9: Visualization - LG & LDA Performance
+**Location:** NEW cell - Visualization:**
 
 ```python
-# ==================== VISUALIZATION: PRECISION-RECALL CURVES ====================
+# ==================== VISUALIZATION ====================
 fig, axes = plt.subplots(2, 2, figsize=(16, 12))
 
-# Plot 1: Precision-Recall Curves for Top 4 Models
+# Plot 1: Precision-Recall Curves
 ax = axes[0, 0]
-top_4_models = sorted(evaluation_results.items(),
-                      key=lambda x: x[1]['metrics_optimal']['f1'],
-                      reverse=True)[:4]
-
-for model_name, results in top_4_models:
+for model_name, results in evaluation_results.items():
     ax.plot(results['recall_curve'], results['precision_curve'],
            linewidth=2.5, label=f"{model_name} (F1={results['metrics_optimal']['f1']:.4f})")
 
-ax.axvline(x=0.75, color='gray', linestyle='--', alpha=0.5, linewidth=1.5)
 ax.set_xlabel('Recall', fontsize=12, fontweight='bold')
 ax.set_ylabel('Precision', fontsize=12, fontweight='bold')
-ax.set_title('Precision-Recall Curves (Top 4 Models)', fontsize=13, fontweight='bold')
+ax.set_title('Precision-Recall Curves', fontsize=13, fontweight='bold')
 ax.legend(loc='best', fontsize=10)
 ax.grid(True, alpha=0.3)
 ax.set_xlim([0, 1])
@@ -650,7 +573,7 @@ ax.set_title(f'F1-Score vs Threshold ({best_model_name})', fontsize=13, fontweig
 ax.legend(loc='best', fontsize=10)
 ax.grid(True, alpha=0.3)
 
-# Plot 3: Confusion Matrix Heatmap
+# Plot 3: Test Set Confusion Matrix
 ax = axes[1, 0]
 cm = test_cm
 sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', ax=ax,
@@ -662,24 +585,27 @@ ax.set_ylabel('True Label', fontsize=12, fontweight='bold')
 ax.set_xlabel('Predicted Label', fontsize=12, fontweight='bold')
 ax.set_title(f'Test Set Confusion Matrix ({best_model_name})', fontsize=13, fontweight='bold')
 
-# Plot 4: Model Comparison
+# Plot 4: Validation vs Test Metrics Comparison
 ax = axes[1, 1]
-model_names_list = list(evaluation_results.keys())[:6]
-f1_scores = [evaluation_results[m]['metrics_optimal']['f1'] for m in model_names_list]
-precision_scores = [evaluation_results[m]['metrics_optimal']['precision'] for m in model_names_list]
-recall_scores = [evaluation_results[m]['metrics_optimal']['recall'] for m in model_names_list]
+metrics = ['F1-Score', 'Precision', 'Recall', 'ROC-AUC']
+val_scores = [
+    best_model_results['metrics_optimal']['f1'],
+    best_model_results['metrics_optimal']['precision'],
+    best_model_results['metrics_optimal']['recall'],
+    best_model_results['metrics_optimal']['roc_auc']
+]
+test_scores = [test_f1, test_precision, test_recall, test_roc_auc]
 
-x_pos = np.arange(len(model_names_list))
-width = 0.25
+x = np.arange(len(metrics))
+width = 0.35
 
-ax.bar(x_pos - width, f1_scores, width, label='F1-Score', alpha=0.8, color='#1f77b4')
-ax.bar(x_pos, precision_scores, width, label='Precision', alpha=0.8, color='#ff7f0e')
-ax.bar(x_pos + width, recall_scores, width, label='Recall', alpha=0.8, color='#2ca02c')
+ax.bar(x - width/2, val_scores, width, label='Validation', alpha=0.8, color='#1f77b4')
+ax.bar(x + width/2, test_scores, width, label='Test', alpha=0.8, color='#ff7f0e')
 
 ax.set_ylabel('Score', fontsize=12, fontweight='bold')
-ax.set_title('Model Performance Comparison', fontsize=13, fontweight='bold')
-ax.set_xticks(x_pos)
-ax.set_xticklabels(model_names_list, rotation=45, ha='right', fontsize=10)
+ax.set_title('Performance Comparison: Validation vs Test', fontsize=13, fontweight='bold')
+ax.set_xticks(x)
+ax.set_xticklabels(metrics)
 ax.legend(fontsize=10)
 ax.grid(True, alpha=0.3, axis='y')
 ax.set_ylim([0, 1.0])
@@ -695,17 +621,23 @@ print("✓ Visualization saved: optimization_results.png")
 
 ## SUMMARY OF IMPROVEMENTS
 
-1. **Imbalance Handling**: SMOTETomek + optimal class weights
-2. **Preprocessing**: RobustScaler + IQR outlier capping
-3. **Cross-Validation**: StratifiedKFold with GridSearchCV/RandomizedSearchCV
-4. **Hyperparameter Tuning**: Deep tuning for RF, XGBoost, LightGBM, LogisticRegression
-5. **Ensemble**: Voting + Stacking with Ridge meta-learner
-6. **Threshold Optimization**: Precision-Recall curve analysis with F1 & Precision balance
-7. **Evaluation**: Comprehensive metrics with confusion matrix and ROC-AUC
-8. **Visualization**: Professional plots of PR curves, F1 vs threshold, model comparison
+**Models Optimized:** 
+- Logistic Regression (LG)
+- Linear Discriminant Analysis (LDA)
 
-**Expected Results:**
-- F1-Score: +5-15% improvement
-- Precision: +8-20% improvement
-- False Positive Reduction: 10-25%
-- Better Generalization from optimized thresholds
+**Enhancements:**
+1. **Preprocessing**: RobustScaler + IQR outlier capping
+2. **Class Imbalance**: SMOTETomek + optimal class weights
+3. **Validation**: StratifiedKFold with GridSearchCV
+4. **Hyperparameter Tuning**: 
+   - LG: C, class_weight, solver optimization
+   - LDA: n_components, solver, shrinkage tuning
+5. **Threshold Optimization**: Precision-Recall curve analysis with F1 maximization
+6. **Evaluation**: Comprehensive metrics, confusion matrix, ROC-AUC
+7. **Visualization**: PR curves, F1 vs threshold, confusion matrix, metric comparison
+
+**Expected Improvements:**
+- Better handling of class imbalance
+- Optimized decision thresholds for business requirements
+- More robust feature scaling for numerical stability
+- Comprehensive cross-validation reducing overfitting
